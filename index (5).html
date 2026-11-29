@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales & Revenue Analysis Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#14232e;--mute:#5d6e7a;--line:#dbe3e8;--a:#0f766e;--b:#e08a1e;--c:#3b6fb6;--d:#b4467a;--e:#7a8b3c}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a21;--card:#17252e;--ink:#e8eff3;--mute:#93a5b1;--line:#27394450;--a:#2dd4bf;--b:#f2a541;--c:#7aa7e6;--d:#e27fae;--e:#b5c767}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{padding:24px clamp(16px,4vw,40px) 8px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:end}
+h1{margin:0;font-size:1.6rem;letter-spacing:-.02em}
+header p{margin:2px 0 0;color:var(--mute)}
+main{padding:8px clamp(16px,4vw,40px) 40px;display:grid;gap:16px}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.bar label{font-size:.85rem;color:var(--mute);display:flex;gap:6px;align-items:center}
+select,button,.file{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip[aria-pressed=true]{background:var(--a);color:#fff;border-color:var(--a)}
+:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi span{color:var(--mute);font-size:.85rem}
+.kpi b{display:block;font-size:1.7rem;letter-spacing:-.02em}
+.kpi small{font-size:.8rem}.up{color:var(--a)}.down{color:var(--d)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.panel h2{margin:0 0 8px;font-size:1rem}
+.wrap{position:relative;height:280px}
+.wide{grid-column:1/-1}
+#msg{color:var(--mute);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Sales & Revenue Analysis</h1><p id="src">Sample data (2024–2025)</p></div>
+  <div id="msg">Tip: import your own CSV with columns Date, Region, Category, Product, Units, Revenue.</div>
+</header>
+<main>
+  <section class="bar" aria-label="Filters">
+    <label>Year <select id="year"></select></label>
+    <label>Category <select id="cat"></select></label>
+    <div class="chips" id="regions" role="group" aria-label="Region"></div>
+    <button id="reset">Reset filters</button>
+    <label class="file">Import CSV <input id="csv" type="file" accept=".csv" hidden></label>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><span>Total revenue</span><b id="k1"></b><small id="k1s"></small></div>
+    <div class="kpi"><span>Units sold</span><b id="k2"></b><small id="k2s"></small></div>
+    <div class="kpi"><span>Average order value</span><b id="k3"></b><small id="k3s"></small></div>
+    <div class="kpi"><span>Best product</span><b id="k4" style="font-size:1.2rem;padding:6px 0"></b><small id="k4s"></small></div>
+  </section>
+
+  <section class="grid">
+    <div class="panel wide"><h2>Revenue trend by month</h2><div class="wrap"><canvas id="c1"></canvas></div></div>
+    <div class="panel"><h2>Top 5 products by revenue</h2><div class="wrap"><canvas id="c2"></canvas></div></div>
+    <div class="panel"><h2>Revenue by category</h2><div class="wrap"><canvas id="c3"></canvas></div></div>
+    <div class="panel wide"><h2>Revenue by region</h2><div class="wrap"><canvas id="c4"></canvas></div></div>
+  </section>
+</main>
+
+<script>
+// ---------- 1. Data: sample set, replaced when a CSV is imported ----------
+function makeSample(){
+  let s=42; const rnd=()=>(s=(s*1664525+1013904223)%4294967296)/4294967296;
+  const products=[["Laptop","Electronics",780],["Smartphone","Electronics",520],["Headphones","Electronics",90],
+    ["Office Chair","Furniture",160],["Standing Desk","Furniture",340],["Bookshelf","Furniture",120],
+    ["Notebook Pack","Stationery",12],["Pen Set","Stationery",9],["Backpack","Accessories",45],["Water Bottle","Accessories",18]];
+  const regions=["North","South","East","West"], rows=[];
+  for(let y=2024;y<=2025;y++)for(let m=0;m<12;m++){
+    const season=1+.25*Math.sin((m-8)/12*2*Math.PI)+(y-2024)*.15+(m===10||m===11?.3:0);
+    for(let i=0;i<50;i++){
+      const p=products[Math.floor(rnd()*products.length)], r=regions[Math.floor(rnd()*4)];
+      const units=Math.max(1,Math.round((1+rnd()*4)*season*(p[2]<50?3:1)));
+      rows.push({date:new Date(y,m,1+Math.floor(rnd()*27)),region:r,category:p[1],product:p[0],units,revenue:Math.round(units*p[2]*(.9+rnd()*.2))});
+    }}
+  return rows;
+}
+let data=makeSample(), F={year:"All",cat:"All",region:"All"};
+
+// ---------- 2. CSV import ----------
+function parseCSV(text){
+  const lines=text.trim().split(/\r?\n/), split=l=>l.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(x=>x.replace(/,$/,"").replace(/^"|"$/g,"").replace(/""/g,'"').trim());
+  const head=split(lines[0]).map(h=>h.toLowerCase());
+  const idx=n=>head.indexOf(n);
+  const need=["date","region","category","product","units","revenue"], miss=need.filter(n=>idx(n)<0);
+  if(miss.length) throw new Error("Missing columns: "+miss.join(", "));
+  return lines.slice(1).filter(Boolean).map(l=>{const c=split(l);
+    return {date:new Date(c[idx("date")]),region:c[idx("region")],category:c[idx("category")],product:c[idx("product")],
+      units:+c[idx("units")]||0,revenue:+c[idx("revenue")]||0};}).filter(r=>!isNaN(r.date));
+}
+document.getElementById("csv").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{try{data=parseCSV(rd.result);F={year:"All",cat:"All",region:"All"};
+    document.getElementById("src").textContent="Imported: "+f.name+" ("+data.length+" rows)";setup();render();}
+    catch(err){document.getElementById("msg").textContent="Import failed. "+err.message;}};
+  rd.readAsText(f);
+});
+
+// ---------- 3. Filters ----------
+const $=id=>document.getElementById(id);
+const uniq=k=>[...new Set(data.map(r=>k==="year"?r.date.getFullYear():r[k]))].sort();
+function setup(){
+  $("year").innerHTML=["All",...uniq("year")].map(v=>`<option>${v}</option>`).join("");
+  $("cat").innerHTML=["All",...uniq("category")].map(v=>`<option>${v}</option>`).join("");
+  $("regions").innerHTML=["All",...uniq("region")].map(v=>`<button class="chip" aria-pressed="false" data-r="${v}">${v}</button>`).join("");
+  $("regions").querySelectorAll("button").forEach(b=>b.onclick=()=>{F.region=b.dataset.r;render();});
+  $("year").value=F.year;$("cat").value=F.cat;
+}
+$("year").onchange=e=>{F.year=e.target.value;render();};
+$("cat").onchange=e=>{F.cat=e.target.value;render();};
+$("reset").onclick=()=>{F={year:"All",cat:"All",region:"All"};$("year").value="All";$("cat").value="All";render();};
+const pass=(r,skipYear)=>(skipYear||F.year==="All"||r.date.getFullYear()==F.year)&&(F.cat==="All"||r.category===F.cat)&&(F.region==="All"||r.region===F.region);
+
+// ---------- 4. Helpers ----------
+const sum=(a,k)=>a.reduce((t,r)=>t+r[k],0);
+const money=n=>"₹"+Math.round(n).toLocaleString("en-IN");
+const group=(a,fn)=>{const m={};a.forEach(r=>{const k=fn(r);(m[k]=m[k]||[]).push(r)});return m;};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const charts={};
+function draw(id,cfg){
+  Chart.defaults.color=css("--mute");Chart.defaults.borderColor=css("--line");
+  if(charts[id])charts[id].destroy();
+  cfg.options={responsive:true,maintainAspectRatio:false,...cfg.options};
+  charts[id]=new Chart($(id),cfg);
+}
+const mnames=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+// ---------- 5. Render everything ----------
+function render(){
+  document.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===F.region));
+  const rows=data.filter(r=>pass(r));
+  const rev=sum(rows,"revenue"), units=sum(rows,"units");
+  $("k1").textContent=money(rev); $("k2").textContent=units.toLocaleString("en-IN");
+  $("k3").textContent=rows.length?money(rev/rows.length):"–"; $("k3s").textContent=rows.length+" orders";
+  // growth vs previous year (only when a single year is selected)
+  if(F.year!=="All"){
+    const prev=data.filter(r=>pass(r,true)&&r.date.getFullYear()==F.year-1), pr=sum(prev,"revenue");
+    const g=pr?(rev-pr)/pr*100:null;
+    $("k1s").innerHTML=g===null?"No prior year":`<span class="${g>=0?"up":"down"}">${g>=0?"▲":"▼"} ${Math.abs(g).toFixed(1)}%</span> vs ${F.year-1}`;
+  } else $("k1s").textContent="All years";
+  $("k2s").textContent=rows.length?"Avg "+(units/rows.length).toFixed(1)+" per order":"";
+
+  const byProd=Object.entries(group(rows,r=>r.product)).map(([k,v])=>[k,sum(v,"revenue")]).sort((a,b)=>b[1]-a[1]);
+  $("k4").textContent=byProd[0]?byProd[0][0]:"–"; $("k4s").textContent=byProd[0]?money(byProd[0][1])+" revenue":"";
+
+  // Monthly trend
+  const byM=group(rows,r=>r.date.getFullYear()+"-"+String(r.date.getMonth()+1).padStart(2,"0"));
+  const keys=Object.keys(byM).sort();
+  draw("c1",{type:"line",data:{labels:keys.map(k=>mnames[+k.slice(5)-1]+" "+k.slice(2,4)),
+    datasets:[{label:"Revenue",data:keys.map(k=>sum(byM[k],"revenue")),borderColor:css("--a"),backgroundColor:css("--a")+"22",fill:true,tension:.3,pointRadius:3}]},
+    options:{plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>"₹"+(v/1000)+"k"}}}}});
+  // Top products
+  const top=byProd.slice(0,5);
+  draw("c2",{type:"bar",data:{labels:top.map(t=>t[0]),datasets:[{data:top.map(t=>t[1]),backgroundColor:css("--b")}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false}},scales:{x:{ticks:{callback:v=>"₹"+(v/1000)+"k"}}}}});
+  // Category
+  const byC=Object.entries(group(rows,r=>r.category)).map(([k,v])=>[k,sum(v,"revenue")]);
+  draw("c3",{type:"doughnut",data:{labels:byC.map(c=>c[0]),datasets:[{data:byC.map(c=>c[1]),backgroundColor:[css("--a"),css("--b"),css("--c"),css("--d"),css("--e")],borderWidth:0}]},
+    options:{plugins:{legend:{position:"right"}}}});
+  // Region
+  const byR=Object.entries(group(rows,r=>r.region)).map(([k,v])=>[k,sum(v,"revenue")]).sort((a,b)=>b[1]-a[1]);
+  draw("c4",{type:"bar",data:{labels:byR.map(r=>r[0]),datasets:[{data:byR.map(r=>r[1]),backgroundColor:css("--c")}]},
+    options:{plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>"₹"+(v/1000)+"k"}}}}});
+}
+setup();render();
+</script>
+</body>
+</html>
